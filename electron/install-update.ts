@@ -119,12 +119,31 @@ function downloadToFile(url: string, dest: string, redirects = 0): Promise<void>
   })
 }
 
+function quoteCmd(value: string) {
+  return `"${value.replace(/"/g, '""')}"`
+}
+
 function launchWindowsInstaller(installerPath: string) {
-  const child = spawn(installerPath, ['--updated', '/S'], {
+  // 等本进程退出后再安装。否则卸载阶段会搬走正在运行的程序目录，桌面快捷方式会指向一个已经不存在的文件。
+  const scriptPath = path.join(os.tmpdir(), `litepdf-apply-update-${process.pid}.cmd`)
+  const script = [
+    '@echo off',
+    'setlocal',
+    ':wait',
+    `tasklist /FI "PID eq ${process.pid}" | find "${process.pid}" >nul`,
+    'if not errorlevel 1 (',
+    '  ping -n 2 127.0.0.1 >nul',
+    '  goto wait',
+    ')',
+    `start "" /wait ${quoteCmd(installerPath)} /S --updated --force-run`,
+    'del "%~f0"',
+    '',
+  ].join('\r\n')
+  fs.writeFileSync(scriptPath, script, 'utf8')
+  const child = spawn('cmd.exe', ['/d', '/c', scriptPath], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
-    windowsVerbatimArguments: true,
   })
   child.unref()
 }
